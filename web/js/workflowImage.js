@@ -24,38 +24,95 @@ class WorkflowImage {
 			[99999, 99999, -99999, -99999]
 		);
 
-		bounds[0] -= 100;
-		bounds[1] -= 100;
-		bounds[2] += 100;
-		bounds[3] += 100;
+		// Groups are painted separately from nodes, so they have to be folded
+		// into the bounds too, otherwise their background and title bar get
+		// clipped at the edge of the exported image.
+		for (const g of app.graph._groups ?? []) {
+			const gp = g.pos ?? g._pos;
+			const gs = g.size ?? g._size;
+			if (!gp || !gs) continue;
+			if (gp[0] < bounds[0]) bounds[0] = gp[0];
+			if (gp[1] < bounds[1]) bounds[1] = gp[1];
+			if (gp[0] + gs[0] > bounds[2]) bounds[2] = gp[0] + gs[0];
+			if (gp[1] + gs[1] > bounds[3]) bounds[3] = gp[1] + gs[1];
+		}
+
+		// 140px leaves room for the group title bar and node shadows
+		bounds[0] -= 140;
+		bounds[1] -= 140;
+		bounds[2] += 140;
+		bounds[3] += 140;
 		return bounds;
 	}
 
 	saveState() {
+		const ds = app.canvas.ds;
 		this.state = {
-			scale: app.canvas.ds.scale,
+			scale: ds.scale,
 			width: app.canvas.canvas.width,
 			height: app.canvas.canvas.height,
-			offset: app.canvas.ds.offset,
+			offset: ds.offset,
 			transform: app.canvas.canvas.getContext("2d").getTransform(), // Save the original transformation matrix
+			// The exports below touch more than the foreground canvas. Everything
+			// it touches has to be put back, otherwise the editor is left sized
+			// for the export instead of the window.
+			bgWidth: app.canvas.bgcanvas?.width,
+			bgHeight: app.canvas.bgcanvas?.height,
+			dpr: app.canvas.dpr,
+			viewportSize: ds.getViewportSize(),
+			dirtyArea: app.canvas.dirty_area,
 		};
 	}
 
 	restoreState() {
-		app.canvas.ds.scale = this.state.scale;
-		app.canvas.canvas.width = this.state.width;
-		app.canvas.canvas.height = this.state.height;
-		app.canvas.ds.offset = this.state.offset;
+		const ds = app.canvas.ds;
+		const { width, height, dpr } = this.state;
+		ds.scale = this.state.scale;
+		app.canvas.canvas.width = width;
+		app.canvas.canvas.height = height;
 		app.canvas.canvas.getContext("2d").setTransform(this.state.transform); // Reapply the original transformation matrix
+		if (app.canvas.bgcanvas) {
+			app.canvas.bgcanvas.width = this.state.bgWidth;
+			app.canvas.bgcanvas.height = this.state.bgHeight;
+			app.canvas.bgcanvas.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+		}
+		ds.offset = this.state.offset;
+		app.canvas.dpr = dpr;
+		app.canvas.dirty_area = this.state.dirtyArea;
+		const [vw, vh] = this.state.viewportSize ?? [];
+		if (vw > 0 && vh > 0) ds.setViewportSize(vw, vh);
 	}
 
 	updateView(bounds) {
-		const scale = window.devicePixelRatio || 1;
-		app.canvas.ds.scale = 1;
-		app.canvas.canvas.width = (bounds[2] - bounds[0]) * scale;
-		app.canvas.canvas.height = (bounds[3] - bounds[1]) * scale;
-		app.canvas.ds.offset = [-bounds[0], -bounds[1]];
-		app.canvas.canvas.getContext("2d").setTransform(scale, 0, 0, scale, 0, 0);
+		const width = Math.ceil(bounds[2] - bounds[0]);
+		const height = Math.ceil(bounds[3] - bounds[1]);
+		const ds = app.canvas.ds;
+
+		// One device pixel has to map to one image pixel, so the export always
+		// runs at a pixel ratio of one. LGraphCanvas composites the background
+		// canvas with drawImage(bg, 0, 0, w / dpr, h / dpr), which shrinks it
+		// whenever the browser window is scaled and leaves everything past its
+		// edge transparent.
+		app.canvas.dpr = 1;
+		ds.scale = 1;
+		ds.offset = [-bounds[0], -bounds[1]];
+
+		// The renderer caches the viewport as a CSS size and derives
+		// visible_area from it. Left stale it still describes the window, so
+		// every node outside the old window is culled and simply missing from
+		// the export.
+		ds.setViewportSize(width, height);
+		app.canvas.dirty_area = null;
+
+		// Both surfaces must grow. The grid, the groups and the links are
+		// painted into bgcanvas, so resizing only the foreground canvas clips
+		// them at the old size.
+		for (const canvas of [app.canvas.canvas, app.canvas.bgcanvas]) {
+			if (!canvas) continue;
+			canvas.width = width;
+			canvas.height = height;
+			canvas.getContext("2d")?.setTransform(1, 0, 0, 1, 0, 0);
+		}
 	}
 
 	getDrawTextConfig(_, widget) {
@@ -64,6 +121,31 @@ class WorkflowImage {
 			y: widget.last_y + 10,
 			resetTransform: false,
 		};
+	}
+
+	fillBackground() {
+		// LGraphCanvas paints clear_background_color over visible_area only, and
+		// it passes that rectangle's right and bottom edges as the width and
+		// height of fillRect, so the paint is both too small and offset. Anything
+		// outside it stays transparent, which is the empty area the export came
+		// out with. Paint the background underneath the finished drawing instead.
+		// The SVG path has its own canvas, so it does not need this.
+		if (this.svgCtx) return;
+		const canvas = app.canvas.canvas;
+		const bg = app.canvas.clear_background_color;
+		if (!bg || bg === "transparent") return;
+		const ctx = canvas.getContext("2d");
+		ctx.save();
+		// draw() leaves an arbitrary globalAlpha and shadow behind. With alpha at
+		// zero the fill is skipped entirely, and with a partial alpha it comes
+		// out as a darker shade of the background.
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.globalAlpha = 1;
+		ctx.shadowColor = "transparent";
+		ctx.globalCompositeOperation = "destination-over";
+		ctx.fillStyle = bg;
+		ctx.fillRect(0, 0, canvas.width, canvas.height);
+		ctx.restore();
 	}
 
 	async export(includeWorkflow) {
@@ -75,6 +157,13 @@ class WorkflowImage {
 		// Flag that we are saving and render the canvas
 		getDrawTextConfig = this.getDrawTextConfig;
 		app.canvas.draw(true, true);
+		// A canvas that was just resized is only flushed to the compositor on
+		// the next frame. Reading it immediately can capture a half painted
+		// surface, which is where the blank patches came from.
+		await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		// Painted last so that a redraw queued during the wait above cannot wipe
+		// it again.
+		this.fillBackground();
 		getDrawTextConfig = null;
 
 		// Generate a blob of the image containing the workflow

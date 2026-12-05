@@ -272,6 +272,10 @@ class CustomWordsDialog extends ComfyDialog {
 
 const id = "pysssss.AutoCompleter";
 
+// Word lists are only fetched and parsed once autocomplete is enabled
+let loadWords;
+let wordsLoading;
+
 app.registerExtension({
 	name: id,
 	init() {
@@ -321,6 +325,9 @@ app.registerExtension({
 			id,
 			name: "🐍 Text Autocomplete",
 			defaultValue: true,
+			onChange(value) {
+				if (value) loadWords?.();
+			},
 			type: (name, setter, value) => {
 				return $el("tr", [
 					$el("td", [
@@ -571,16 +578,23 @@ app.registerExtension({
 		}
 
 		// store global words with/without loras
-		Promise.all([addEmbeddings(), addCustomWords()])
-			.then(() => {
-				TextAreaAutoComplete.globalWordsExclLoras = Object.assign({}, TextAreaAutoComplete.globalWords);
-			})
-			.then(addLoras)
-			.then(() => {
-				if (!TextAreaAutoComplete.lorasEnabled) {
-					toggleLoras(); // off by default
-				}
-			});
+		loadWords = () => {
+			wordsLoading ??= Promise.all([addEmbeddings(), addCustomWords()])
+				.then(() => {
+					TextAreaAutoComplete.globalWordsExclLoras = Object.assign({}, TextAreaAutoComplete.globalWords);
+				})
+				.then(addLoras)
+				.then(() => {
+					if (!TextAreaAutoComplete.lorasEnabled) {
+						toggleLoras(); // off by default
+					}
+				});
+			return wordsLoading;
+		};
+
+		if (TextAreaAutoComplete.enabled) {
+			loadWords();
+		}
 	},
 	beforeRegisterNodeDef(_, def) {
 		// Process each input to see if there is a custom word list for

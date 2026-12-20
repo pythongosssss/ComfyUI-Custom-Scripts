@@ -140,13 +140,16 @@ const getCaretCoordinates = (function () {
 		span.textContent = element.value.substring(position) || "."; // || because a completely empty faux span doesn't render at all
 		div.appendChild(span);
 
-		const lineHeight = Math.ceil(parseFloat(computed["lineHeight"]));
+		const lineHeightString = computed["lineHeight"];
+		// 1.2是经验值，可能不太准
+		const lineHeight = lineHeightString !== "normal" ? parseInt(lineHeightString) : parseInt(computed["fontSize"]) * 1.2;
 
 		var coordinates = {
 			top: span.offsetTop + parseInt(computed["borderTopWidth"]),
 			left: span.offsetLeft + parseInt(computed["borderLeftWidth"]),
 			height: lineHeight,
 		};
+		// console.log(coordinates);
 
 		if (debug) {
 			span.style.backgroundColor = "#aaa";

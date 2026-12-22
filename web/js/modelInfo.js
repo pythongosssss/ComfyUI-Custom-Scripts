@@ -2,6 +2,7 @@ import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { $el } from "../../../scripts/ui.js";
 import { ModelInfoDialog } from "./common/modelInfoDialog.js";
+import { safeHtml } from "./common/safeHtml.js";
 
 const MAX_TAGS = 500;
 const NsfwLevel = {
@@ -185,9 +186,8 @@ export class LoraInfoDialog extends ModelInfoDialog {
 			this.addExample("Trigger Phrase", triggerPhrase, "triggerphrase");
 		}
 
-		$el("div", {
+		safeHtml(info?.description ?? this.metadata["modelspec.description"] ?? "[No description provided]", {
 			parent: this.content,
-			innerHTML: info?.description ?? this.metadata["modelspec.description"] ?? "[No description provided]",
 			style: {
 				maxHeight: "250px",
 				overflow: "auto",
@@ -287,9 +287,8 @@ class CheckpointInfoDialog extends ModelInfoDialog {
 		if (info) {
 			this.addInfoEntry("Base Model", info.baseModel || "⚠️ Unknown");
 
-			$el("div", {
+			safeHtml(info.description, {
 				parent: this.content,
-				innerHTML: info.description,
 				style: {
 					maxHeight: "250px",
 					overflow: "auto",

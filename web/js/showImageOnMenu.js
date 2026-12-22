@@ -59,9 +59,10 @@ const ext = {
 			show(src, detail.node);
 		});
 
-		api.addEventListener("b_preview", ({ detail }) => {
-			if (!enabled) return;
-			show(URL.createObjectURL(detail), app.runningNodeId);
+		// "b_preview" is deprecated in the ComfyUI frontend; the metadata event carries the image as detail.blob
+		api.addEventListener("b_preview_with_metadata", ({ detail }) => {
+			if (!enabled || !detail?.blob) return;
+			show(URL.createObjectURL(detail.blob), app.runningNodeId);
 		});
 
 		app.ui.settings.addSetting({

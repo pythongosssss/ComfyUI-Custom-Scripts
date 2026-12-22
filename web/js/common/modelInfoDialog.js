@@ -110,10 +110,10 @@ export class ModelInfoDialog extends ComfyDialog {
 
 				let pre = this.customNotes.substring(end, pos);
 				if (pre) {
-					pre = pre.replaceAll("\n", "<br>");
 					notes.push(
 						$el("span", {
-							innerHTML: pre,
+							textContent: pre,
+							style: { whiteSpace: "pre-line" },
 						})
 					);
 				}

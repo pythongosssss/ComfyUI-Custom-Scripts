@@ -7,6 +7,8 @@ from folder_paths import get_directory_by_type
 from aiohttp import web
 import shutil
 
+PREVIEW_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+
 
 @PromptServer.instance.routes.get("/pysssss/view/{name}")
 async def view(request):
@@ -42,9 +44,15 @@ async def save_preview(request):
     if os.path.commonpath((dir, os.path.abspath(filepath))) != dir:
         return web.Response(status=400)
 
-    image_path = folder_paths.get_full_path(type, name)
-    image_path = os.path.splitext(
-        image_path)[0] + os.path.splitext(filepath)[1]
+    # Only previews: keeping any other extension would let this overwrite code, e.g. a custom node's __init__.py
+    extension = os.path.splitext(filepath)[1].lower()
+    if extension not in PREVIEW_EXTENSIONS:
+        return web.Response(status=400)
+
+    model_path = folder_paths.get_full_path(type, name)
+    if not model_path:
+        return web.Response(status=404)
+    image_path = os.path.splitext(model_path)[0] + extension
 
     shutil.copyfile(filepath, image_path)
 

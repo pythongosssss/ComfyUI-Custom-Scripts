@@ -59,10 +59,19 @@ const ext = {
 			show(src, detail.node);
 		});
 
-		// "b_preview" is deprecated in the ComfyUI frontend; the metadata event carries the image as detail.blob
+		// Prefer "b_preview_with_metadata" (image in detail.blob). Keep "b_preview" for
+		// older frontends/servers and legacy-only preview frames; the frontend emits both
+		// for metadata frames, so skip the Blob already shown.
+		let lastMetadataBlob = null;
 		api.addEventListener("b_preview_with_metadata", ({ detail }) => {
 			if (!enabled || !detail?.blob) return;
+			lastMetadataBlob = detail.blob;
 			show(URL.createObjectURL(detail.blob), app.runningNodeId);
+		});
+
+		api.addEventListener("b_preview", ({ detail }) => {
+			if (!enabled || !detail || detail === lastMetadataBlob) return;
+			show(URL.createObjectURL(detail), app.runningNodeId);
 		});
 
 		app.ui.settings.addSetting({

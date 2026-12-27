@@ -20,7 +20,7 @@ app.registerExtension({
 				}
 
 				const v = [...text];
-				if (!v[0]) {
+				if (v[0] == null) {
 					v.shift();
 				}
 				for (let list of v) {
@@ -69,7 +69,8 @@ app.registerExtension({
 				if (widgets_values?.length) {
 					// In newer frontend there seems to be a delay in creating the initial widget
 					requestAnimationFrame(() => {
-						populate.call(this, widgets_values.slice(+(widgets_values.length > 1 && this.inputs?.[0].widget)));
+						const hasConvertedWidget = widgets_values.length > 1 && this.inputs?.[0].widget;
+						populate.call(this, widgets_values.slice(hasConvertedWidget ? 1 : 0));
 					});
 				}
 			};
